@@ -1,14 +1,3 @@
-
----
-
-**NOTE**
-
-### This repository is the official home of the CIS Compliance Script. The CIS Landing Zone **Terraform configuration**, is retired as of May 2025. The last release of CIS Landing Zone Terraform configuration is [Release 2.8.8](https://github.com/oci-landing-zones/oci-cis-landingzone-quickstart/releases/tag/v2.8.8).
-
-- Users looking for a deployment experience similar to CIS Landing Zone should now use [OCI Core Landing Zone](https://github.com/oci-landing-zones/terraform-oci-core-landingzone). OCI Core Landing Zone evolves CIS Landing Zone and is compliant with CIS OCI Foundations Benchmark 2.0.0.
-- Users looking for a deployment experience based on fully declarable and customizable templates should use the [Operating Entities Landing Zone](https://github.com/oci-landing-zones/oci-landing-zone-operating-entities) or the [OCI Landing Zones Modules](#modules) in the [OCI Landing Zones GitHub organization](https://github.com/oci-landing-zones).
----
-
 # CIS Compliance Script
 ![Landing_Zone_Logo](images/landing%20zone_300.png)
 ## Table of Contents
@@ -17,7 +6,7 @@
 1. [Fast start](#fast_start)
 1. [Setup](#setup)
 1. [The script standard.sh](#script_standard)
-1. [The script cis_report.py](#script_cis_report)
+1. [The script cis_reports.py](#script_cis_reports)
 1. [Usage Examples](#usage)
 1. [Output Examples](#output)
 1. [Oracle Best Pratcies](#OBPChecks)
@@ -32,7 +21,7 @@
 
 For CIS Compliance Script checks for a tenancy's configuration against the CIS OCI Foundations Benchmark use one of the provided scripts.
 
-The CIS Compliance Script `cis_report.py` has been awarded [CIS Security Software Certification](https://www.cisecurity.org/partner/oracle) for CIS Oracle Cloud Infrastructure Foundations Benchmark v3.0.0.
+The CIS Compliance Script `cis_reports.py` has been awarded [CIS Security Software Certification](https://www.cisecurity.org/partner/oracle) for CIS Oracle Cloud Infrastructure Foundations Benchmark v3.1.2.
 
 In addition to CIS checks they can check for alignment to OCI Best Practices (see [OCI Best Practice Summary Report](#OBPOutput)). These checks include reviews for the following OCI best practices in your tenancy:
 - Aggregation of OCI Audit compartment logs, Network Flow logs, and Object Storage logs are sent to Service Connector Hub in all regions
@@ -83,8 +72,8 @@ allow group 'Default'/'Auditor-Group' to use ons-family in tenancy where any {re
 
 1. Copy these commands:
    ```bash
-   git clone https://github.com/oci-landing-zones/oci-cis-landingzone-quickstart.git
-   cd oci-cis-landingzone-quickstart/scripts
+   git clone https://github.com/oci-landing-zones/oci-cis-compliance-script.git
+   cd oci-cis-compliance-script/scripts
    chmod +x standard.sh
    ./standard.sh
    ```
@@ -94,7 +83,7 @@ allow group 'Default'/'Auditor-Group' to use ons-family in tenancy where any {re
 
 ## <a name="script_standard"></a>The script `standard.sh`
 
-The script `standard.sh` makes the run as easy and smooth as possible. It includes these features:
+The script `standard.sh` makes the run as easy and smooth as possible. Output directories and ZIP files use the resolved tenancy name and report timestamp. It includes these features:
 
 - Does not affect your desktop whenever possible.
 - Automated check for Python runtime version.
@@ -118,8 +107,8 @@ To download and run the scripts without cloning the repository:
 ```bash
 mkdir cis_compliance_script
 cd cis_compliance_script
-wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py
-wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/standard.sh
+wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py
+wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/standard.sh
 chmod +x standard.sh
 ```
 
@@ -127,20 +116,20 @@ On MacOS use:
 ```bash
 mkdir cis_compliance_script
 cd cis_compliance_script
-curl https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py --output cis_reports.py
-curl https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/standard.sh --output standard.sh
+curl https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py --output cis_reports.py
+curl https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/standard.sh --output standard.sh
 chmod +x standard.sh
 ```
 
 Optionally, download `requirements.txt`. When it is not present, `standard.sh` creates it before installing the required Python packages.
 
 ```bash
-wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/requirements.txt
+wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/requirements.txt
 ```
 
 On MacOS use:
 ```bash
-curl https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/requirements.txt --output requirements.txt
+curl https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/requirements.txt --output requirements.txt
 ```
 
 ### Python Packages
@@ -179,18 +168,18 @@ Use `--cis` to pass quoted options to `cis_reports.py`. For example, to skip the
 ./standard.sh --cis '--disable-api-usage-check'
 ```
 
-For the complete list of available options, see [The script `cis_report.py`](#script_cis_report) and the [Usage Examples](#usage) sections. The `-dt`, `-ip`, `-st`, `-t`, and `-r` options are detected by `standard.sh` and do not need to be passed through `--cis`.
+For the complete list of available options, see [The script `cis_reports.py`](#script_cis_reports) and the [Usage Examples](#usage) sections. The `-dt`, `-ip`, `-st`, `-t`, and `-r` options are detected by `standard.sh` and do not need to be passed through `--cis`. `--output-to-bucket` is not supported by `standard.sh`; run `cis_reports.py` directly to upload reports to a bucket.
 
-## <a name="script_cis_report"></a>The script `cis_report.py`
+## <a name="script_cis_reports"></a>The script `cis_reports.py`
 
-Advanced users can use the script `cis_report.py` directly. The next chapters explain the details.
+Advanced users can use the script `cis_reports.py` directly. The next chapters explain the details.
 
 ### Setup the script to run on a local machine
 1. [Setup and Prerequisites](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/sdkconfig.htm)
 1. Ensure your OCI `config` file is in the `~/.oci/` directory
-1. Download cis_reports.py: [https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py](https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py)
+1. Download cis_reports.py: [https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py](https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py)
     ```
-    wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py
+    wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py
     ```
 1. Create a Python Virtual Environment with required modules
     ```
@@ -212,15 +201,15 @@ Advanced users can use the script `cis_report.py` directly. The next chapters ex
     ```
 
 ### Setup the script to run in a Cloud Shell Environment without a Python virtual environment
-1. Download cis_reports.py: [https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py](https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py)
+1. Download cis_reports.py: [https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py](https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py)
     ```
-    wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py
+    wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py
     ```
 
 ### Setup the script to run in a Cloud Shell Environment with a Python virtual environment
-1. Download cis_reports.py: [https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py](https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py)
+1. Download cis_reports.py: [https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py](https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py)
     ```
-    wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-landingzone-quickstart/main/scripts/cis_reports.py
+    wget https://raw.githubusercontent.com/oci-landing-zones/oci-cis-compliance-script/main/scripts/cis_reports.py
     ```
 1. Create a Python Virtual Environment with required modules
     ```
@@ -250,7 +239,7 @@ Advanced users can use the script `cis_report.py` directly. The next chapters ex
   -p PROXY                             Set Proxy (i.e. www-proxy-server.com:80).
   --output-to-bucket OUTPUT_BUCKET     Set Output bucket name (i.e. my-reporting-bucket).
   --report-directory REPORT_DIRECTORY  Set Output report directory by default it is the current date (i.e. reports-date).
-   --report-prefix REPORT_PREFIX        Set Output report prefix to allow unique files for better baseline comparison.
+   --report-prefix [REPORT_PREFIX]      Set a report prefix; without a value use the tenancy name and timestamp.
    --report-summary-json                Write summary report as JSON file, too.
    --output-to-sqlite                   Write all generated CSV reports to raw_data.sqlite. Requires --raw.
   --print-to-screen PRINT_TO_SCREEN    Set to False if you want to see only non-compliant findings (i.e. False).
@@ -500,6 +489,8 @@ Using `--obp` will check for a tenancy's alignment to the available OCI Best Pra
 
 The `Service_Limits` OBP-GOV-1 result is collected only when using `--service-limits`, which also enables `--all-resources`, `--obp`, and `--raw`.
 
+Identity Domain OBP checks report applications assigned the Identity Domain Administrator app role and applications allowing configured OAuth grants. The default grant list is `password,implicit`; override it with `--privileged-oauth-grants client_credentials,assertion`, or disable grant matches with `--privileged-oauth-grants ""`. An allowed grant indicates configuration, not observed use. Client credentials and assertion grants can be legitimate integrations; authorization-code and refresh grants alone do not establish whether MFA was applied.
+
 ```
 #########################################################################################
 #                              OCI Best Practices Findings                               #
@@ -577,6 +568,7 @@ CSV: IAM_Stmt_Root_Count_Best_Practices --> tenancy1-2026-03-17_18-30-55/obp_IAM
 CSV: IAM_Stmt_Comp_Hierarchy_Count_Best_Practices --> tenancy1-2026-03-17_18-30-55/obp_IAM_Stmt_Comp_Hierarchy_Count_Best_Practices.csv
 CSV: identity_groups_and_membership --> tenancy1-2026-03-17_18-30-55/raw_data_identity_groups_and_membership.csv
 CSV: identity_domains       --> tenancy1-2026-03-17_18-30-55/raw_data_identity_domains.csv
+CSV: identity_domain_apps   --> tenancy1-2026-03-17_18-30-55/raw_data_identity_domain_apps.csv (with `--obp --raw`)
 CSV: identity_users         --> tenancy1-2026-03-17_18-30-55/raw_data_identity_users.csv
 CSV: identity_policies      --> tenancy1-2026-03-17_18-30-55/raw_data_identity_policies.csv
 CSV: identity_dynamic_groups --> tenancy1-2026-03-17_18-30-55/raw_data_identity_dynamic_groups.csv
@@ -643,6 +635,8 @@ JSON: all_resources          --> tenancy1-2026-03-17_18-30-55/raw_data_all_resou
 | IAM-19 | IAM_Stmt_Comp_Hierarchy_Count | Identity and Access Management | IAM Policy Statements Limit per Compartment Hierarchy | https://docs.oracle.com/en-us/iaas/Content/Identity/policymgmt/policy-limits-compartment-hierarchy.htm |
 | IAM-20 | IAM_Account_Lockout | Identity and Access Management | Account Lockout 5 or more | https://docs.oracle.com/en-us/iaas/Content/Identity/accountrecovery/configuring-account-recovery.htm |
 | IAM-21 | IAM_Requestable_Groups | Identity and Access Management | Identity Domain groups are not requestable | https://docs.oracle.com/en-us/iaas/Content/Identity/groups/managinggroups.htm |
+| IAM-22 | IAM_Privileged_Applications | Identity and Access Management | Privileged Identity Domain roles are not assigned to applications | https://docs.oracle.com/en/cloud/paas/identity-cloud/rest-api/op-admin-v1-apps-get.html |
+| IAM-23 | IAM_Privileged_OAuth_Flows | Identity and Access Management | Applications avoid configured OAuth grant types | https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/OAuth2.htm |
 
 
 ## <a name="blogs"></a>Blogs

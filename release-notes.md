@@ -1,3 +1,17 @@
+# December 17, 2026 Release Notes - 3.6.0
+1. [Identity Domain Application Checks](#3-6-0-identity-domain-application-checks)
+1. [Fixes and Updates](#3-6-0-fixes)
+
+## <a name="3-6-0-identity-domain-application-checks">Identity Domain Application Checks</a>
+- Added OCI IAM Identity Domain application collection for OCI Best Practices reporting. Run with `--obp --raw` to include the application inventory in `raw_data_identity_domain_apps.csv`.
+- **IAM-22 — Privileged Identity Domain roles are not assigned to applications.** Flags applications assigned the Identity Domain Administrator, User Administrator, or Security Administrator role.
+- **IAM-23 — Applications avoid configured OAuth grant types.** Flags applications configured to allow `password` or `implicit` grants by default. Use `--privileged-oauth-grants` to change which grant types the check flags.
+
+## <a name="3-6-0-fixes">Fixes and Updates</a>
+Updates:
+- Updated clone and download instructions to use the renamed GitHub repository, `oci-landing-zones/oci-cis-compliance-script`.
+- Updated `standard.sh` to use the tenancy name reported by `cis_reports.py` in output directory names. Running `cis_reports.py` with `--report-prefix` and no value now prefixes report filenames with the tenancy name and timestamp.
+
 # December 8, 2026 Release Notes - 3.5.1
 1. [Fixes and Updates](#3-5-1-fixes)
 

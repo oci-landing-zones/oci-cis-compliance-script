@@ -20,3 +20,9 @@ test/**
 **/scripts/**/*.pkl
 **/scripts/**/*.png
 *.pyc
+
+# Generated CIS report directories, archives, and retained staging output
+*.zip
+*.sha512
+*.txt
+verify_checksums.sh

@@ -45,9 +45,9 @@ except Exception:
 
 csv.field_size_limit(2**31 - 1)
 
-RELEASE_VERSION = "3.5.1"
-PYTHON_SDK_VERSION = "2.193.0"
-UPDATED_DATE = "December 8, 2026"
+RELEASE_VERSION = "3.6.0"
+PYTHON_SDK_VERSION = "2.195.0"
+UPDATED_DATE = "December 17, 2026"
 
 
 ##########################################################################
@@ -196,6 +196,8 @@ class ComplianceMappings:
     'IAM-19' : {'CIS v8' : [], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : []},
     'IAM-20' : {'CIS v8' : [], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : ['1.1']},
     'IAM-21' : {'CIS v8' : [], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : []},
+    'IAM-22' : {'CIS v8' : [], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : []},
+    'IAM-23' : {'CIS v8' : [], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : []},
     'all-resources' : {'CIS v8' : ['1.1', '1.5'], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : []},
     'CIS-Benchmark' : {'CIS v8' : ['4.1', '16.7'], 'CCCS Guard Rail' : [],  'Oracle SaaS v1' : []}
 }
@@ -281,7 +283,8 @@ class CIS_Report:
     def __init__(self, config, signer, proxy, output_bucket, report_directory, report_prefix,
                   report_summary_json, print_to_screen, regions_to_run_in, raw_data, obp,
                   redact_output, oci_url=None, debug=False, all_resources=True,
-                  disable_api_keys=False, service_limits=False, output_to_sqlite=False):
+                  disable_api_keys=False, service_limits=False, output_to_sqlite=False,
+                  privileged_oauth_grants='password,implicit'):
 
         # CIS Foundation benchmark 3.1.1
         self.cis_foundations_benchmark_3_0 = { 
@@ -803,6 +806,8 @@ class CIS_Report:
             'IAM_Stmt_Comp_Hierarchy_Count': {'id': 'IAM-19', 'section': "Identity and Access Management", 'Title': 'IAM Policy Statements per Compartment Hierarchy', 'Status': None, 'Findings': [], 'OBP': [], "Documentation": "https://docs.oracle.com/en-us/iaas/Content/Identity/policymgmt/policy-limits-compartment-hierarchy.htm"},
             'IAM_Account_Lockout': {'id': 'IAM-20', 'section': "Identity and Access Management", 'Title': 'Account Lockout 5 or more', 'Status': None, 'Findings': [], 'OBP': [], "Documentation": "https://docs.oracle.com/en-us/iaas/Content/Identity/passwordpolicies/Managing-Password-Policies_set-password-policies-your-identity-domain.htm"},
             'IAM_Requestable_Groups': {'id': 'IAM-21', 'section': "Identity and Access Management", 'Title': 'OCI IAM Identity Domain groups are not requestable', 'Status': None, 'Findings': [], 'OBP': [], "Documentation": "https://docs.oracle.com/en-us/iaas/Content/Identity/groups/create-groups.htm"},
+            'IAM_Privileged_Applications': {'id': 'IAM-22', 'section': "Identity and Access Management", 'Title': 'Privileged Identity Domain roles are not assigned to applications', 'Status': None, 'Findings': [], 'OBP': [], "Documentation": "https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/RequiredRolePerEndpointExt.htm"},
+            'IAM_Privileged_OAuth_Flows': {'id': 'IAM-23', 'section': "Identity and Access Management", 'Title': 'Applications avoid configured OAuth grant types', 'Status': None, 'Findings': [], 'OBP': [], "Documentation": "https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/SupportedAccessGrantTypes.htm"},
         }
         #  CIS and OBP Regional Data
         # 4.6 is not regional because OCI IAM Policies only exist in the home region
@@ -966,6 +971,7 @@ class CIS_Report:
         self.__tag_defaults = []
         self.__dynamic_groups = []
         self.__identity_domains = []
+        self.__identity_domain_apps = []
         self.__compartment_hierarchy_info = []
 
         # For Networking checks
@@ -1159,7 +1165,8 @@ class CIS_Report:
         # By Default it is today's date
         self.__report_directory = f'{report_directory}' if report_directory else f'{self.__tenancy.name}-{self.report_datetime}'
 
-        self.__report_prefix = f'{report_prefix}_' if report_prefix else ''
+        self.__report_prefix = (f'{self.__tenancy.name}-{self.report_datetime}-' if report_prefix is True
+                                else f'{report_prefix}_' if report_prefix else '')
         self.__report_summary_json = report_summary_json
 
         # Checking if a Tenancy has Identity Domains enabled
@@ -1205,6 +1212,9 @@ class CIS_Report:
 
         # Determining if OCI Best Practices will be checked and output
         self.__obp_checks = obp
+        self.__privileged_oauth_grants = list(dict.fromkeys(
+            value.strip().lower() for value in (privileged_oauth_grants or '').split(',') if value.strip()))
+        self.__identity_domain_apps_collection = {}
 
         # Determining if CSV report OCIDs will be redacted
         self.__redact_output = redact_output
@@ -1508,6 +1518,48 @@ class CIS_Report:
         print("\tProcessed " + str(len(self.__identity_domains)) + " Identity Domains")                        
         return 
     
+    ##########################################################################
+    # Load Identity Domain apps for OBP inventory
+    ##########################################################################
+    def __identity_read_domain_apps(self):
+        self.__identity_domain_apps_collection = {}
+        for domain in self.__identity_domains:
+            try:
+                apps = self.__identity_domains_get_all_results(
+                    func=domain['IdentityDomainClient'].list_apps,
+                    args={'attribute_sets': ['default']})
+                self.__identity_domain_apps_collection[domain['display_name']] = 'successful'
+                for app in apps:
+                    data = oci.util.to_dict(app)
+                    if data.get('is_opc_service') is True:
+                        continue
+                    self.__identity_domain_apps.append({
+                        'id': data.get('id'),
+                        'domain_name': domain['display_name'],
+                        'display_name': data.get('display_name'),
+                        'app_active': data.get('active'),
+                        'description': data.get('description'),
+                        'app_client_id': data.get('name'),
+                        'app_client_type': data.get('client_type'),
+                        'app_is_managed_app': data.get('is_managed_app'),
+                        'app_is_o_auth_client': data.get('is_o_auth_client'),
+                        'app_is_o_auth_resource': data.get('is_o_auth_resource'),
+                        'app_is_opc_service': data.get('is_opc_service'),
+                        'app_allowed_scopes': data.get('allowed_scopes'),
+                        'app_trust_scope': data.get('trust_scope'),
+                        'app_allowed_roles': data.get('allowed_grants'),
+                        'app_grants': data.get('grants'),
+                        'app_granted_app_roles': data.get('granted_app_roles'),
+                        'domain_ocid': domain['id'],
+                        'domain_deeplink': domain['url'],
+                    })
+            except Exception as e:
+                self.__identity_domain_apps_collection[domain['display_name']] = 'failed'
+                self.__errors.append({'id': '__identity_read_domain_apps',
+                                      'identity_domain_name': domain['display_name'],
+                                      'error': domain['display_name'] + ' : ' + str(e)})
+                print('__identity_read_domain_apps: error reading ' + str(e))
+
     ##########################################################################
     # Load Groups
     ##########################################################################
@@ -6002,6 +6054,86 @@ class CIS_Report:
             check['Status'] = False
         elif check['OBP']:
             check['Status'] = True
+
+    @staticmethod
+    def __privileged_identity_domain_roles(value):
+        """Return the explicitly monitored privileged app roles present in a value."""
+        privileged_roles = {
+            'identity domain administrator',
+            'user administrator',
+            'security administrator',
+        }
+        if isinstance(value, dict):
+            values = [role for item in value.values()
+                      for role in CIS_Report.__privileged_identity_domain_roles(item)]
+            return list(dict.fromkeys(values))
+        if isinstance(value, (list, tuple, set)):
+            values = [role for item in value
+                      for role in CIS_Report.__privileged_identity_domain_roles(item)]
+            return list(dict.fromkeys(values))
+        if isinstance(value, str) and value.strip().casefold() in privileged_roles:
+            return [value.strip()]
+        return []
+
+    def __obp_check_iam_privileged_apps(self):
+        if not self.__identity_domains_enabled:
+            return
+        check = self.obp_foundations_checks['IAM_Privileged_Applications']
+        for app in self.__identity_domain_apps:
+            matching_roles = self.__privileged_identity_domain_roles(app.get('app_granted_app_roles'))
+            if matching_roles:
+                check['Findings'].append({
+                    'identity_domain_name': app.get('domain_name'),
+                    'identity_domain_id': app.get('domain_ocid'),
+                    'app_id': app.get('id'),
+                    'app_name': app.get('display_name'),
+                    'active': app.get('app_active'),
+                    'matching_roles': matching_roles,
+                    'allowed_flows': app.get('app_allowed_roles'),
+                })
+        failed = any(value != 'successful' for value in self.__identity_domain_apps_collection.values())
+        check['Status'] = False if check['Findings'] else (
+            None if failed or not self.__identity_domain_apps_collection else True)
+        if check['Status'] is True:
+            check['OBP'] = [{'identity_domain_name': name, 'result': 'assessed'}
+                            for name in self.__identity_domain_apps_collection]
+
+    def __obp_check_iam_oauth_grants(self):
+        if not self.__identity_domains_enabled:
+            return
+        check = self.obp_foundations_checks['IAM_Privileged_OAuth_Flows']
+        for app in self.__identity_domain_apps:
+            allowed = app.get('app_allowed_roles') or []
+            if isinstance(allowed, str):
+                allowed = [allowed]
+            normalized = [str(value).strip().lower() for value in allowed if str(value).strip()]
+            matched = [value for value in allowed if str(value).strip().lower() in self.__privileged_oauth_grants]
+            roles = self.__privileged_identity_domain_roles(app.get('app_granted_app_roles'))
+            if matched:
+                check['Findings'].append({
+                    'identity_domain_name': app.get('domain_name'),
+                    'identity_domain_id': app.get('domain_ocid'),
+                    'app_id': app.get('id'),
+                    'app_name': app.get('display_name'),
+                    'active': app.get('app_active'),
+                    'matching_flows': matched,
+                    'allowed_flows': allowed,
+                    'privileged_roles': roles,
+                })
+            else:
+                check['OBP'].append({
+                    'identity_domain_name': app.get('domain_name'),
+                    'app_id': app.get('id'),
+                    'app_name': app.get('display_name'),
+                    'active': app.get('app_active'),
+                    'allowed_flows': allowed,
+                    'unknown_flows': [value for value in normalized if value not in self.__privileged_oauth_grants],
+                    'privileged_roles': roles,
+                })
+        failed = any(value != 'successful' for value in self.__identity_domain_apps_collection.values())
+        check['Status'] = False if check['Findings'] else (
+            None if failed or not self.__identity_domain_apps_collection else True)
+
     
 
     #######################################
@@ -6130,6 +6262,8 @@ class CIS_Report:
         self.__obp_check_policy_statements_in_comp_chains()
         self.__obp_check_iam_account_lockout()
         self.__obp_check_iam_requestable()
+        self.__obp_check_iam_privileged_apps()
+        self.__obp_check_iam_oauth_grants()
 
     ##########################################################################
     # Orchestrates data collection and CIS report generation
@@ -6178,7 +6312,7 @@ class CIS_Report:
             # self.__print_to_csv_file("cis", recommendation['section'] + "_" + recommendation['recommendation_#'], recommendation['Findings'])
 
         # Screen output for CIS Summary Report
-        print_header("CIS Foundations Benchmark 3.1.1 Summary Report")
+        print_header("CIS Foundations Benchmark 3.1.2 Summary Report")
         print('Num' + "\t" + "Level " +
               "\t" "Compliant" + "\t" + "Findings " + "\t" + "Total  " + "\t\t" + 'Title')
         print('#' * 90)
@@ -6567,6 +6701,7 @@ function renderImpacted(index){const item=evidenceItem(index);if(!item){location
         # Budgets is global construct
         if self.__obp_checks:
             obp_home_region_functions = [
+                self.__identity_read_domain_apps,
                 self.__budget_read_budgets,
                 self.__quota_read,
             ]
@@ -6667,6 +6802,7 @@ function renderImpacted(index){const item=evidenceItem(index);if(!item){location
         raw_csv_files = {
             "identity_groups_and_membership": list(self.__groups.values()) if self.__identity_domains_enabled else self.__groups_to_users,
             "identity_domains": self.__identity_domains,
+            "identity_domain_apps": self.__identity_domain_apps,
             "identity_users": self.__users,
             "identity_policies": self.__policies,
             "identity_dynamic_groups": self.__dynamic_groups,
@@ -7143,8 +7279,8 @@ def execute_report():
                         help='Set Output bucket name (i.e. my-reporting-bucket).')
     parser.add_argument('--report-directory', default=None, dest='report_directory',
                         help='Set Output report directory by default it is the current date (i.e. reports-date).')
-    parser.add_argument('--report-prefix', default=None, dest='report_prefix',
-                        help='Set Output report prefix to allow unique files for better baseline comparison.')
+    parser.add_argument('--report-prefix', nargs='?', const=True, default=None, dest='report_prefix',
+                        help='Set report prefix; without a value use tenancy name and timestamp.')
     parser.add_argument('--report-summary-json', action='store_true', default=None, dest='report_summary_json',
                         help='Write summary report as JSON file, too.')
     parser.add_argument('--output-to-sqlite', action='store_true', default=False, dest='output_to_sqlite',
@@ -7159,6 +7295,8 @@ def execute_report():
                         help='Outputs all resource data into CSV files.')
     parser.add_argument('--obp', action='store_true', default=False,
                         help='Checks for OCI best practices.')
+    parser.add_argument('--privileged-oauth-grants', default='password,implicit',
+                        help='Comma-separated OAuth grants reported as findings by the Identity Domain OBP check (default: password,implicit). Use an empty value to disable matches.')
     parser.add_argument('--all-resources', action='store_true', default=False,
                         help='Uses Advanced Search Service to query all resources in the tenancy and outputs to a JSON. It also enables the --obp and --raw flags. All of these checks increase runtime.')
     parser.add_argument('--service-limits', action='store_true', default=False,
@@ -7191,7 +7329,7 @@ def execute_report():
     config, signer = create_signer(cmd.file_location, cmd.config_profile, cmd.is_instance_principals, cmd.is_delegation_token, cmd.is_security_token)
     config['retry_strategy'] = oci.retry.DEFAULT_RETRY_STRATEGY
     report = CIS_Report(config, signer, cmd.proxy, cmd.output_bucket, cmd.report_directory, cmd.report_prefix, cmd.report_summary_json, cmd.print_to_screen, \
-                        cmd.regions, cmd.raw, cmd.obp, cmd.redact_output, oci_url=cmd.oci_url, debug=cmd.debug, all_resources=cmd.all_resources, disable_api_keys=cmd.disable_api_usage_check, service_limits=cmd.service_limits, output_to_sqlite=cmd.output_to_sqlite)
+                        cmd.regions, cmd.raw, cmd.obp, cmd.redact_output, oci_url=cmd.oci_url, debug=cmd.debug, all_resources=cmd.all_resources, disable_api_keys=cmd.disable_api_usage_check, service_limits=cmd.service_limits, output_to_sqlite=cmd.output_to_sqlite, privileged_oauth_grants=cmd.privileged_oauth_grants)
     csv_report_directory = report.generate_reports(int(cmd.level))
 
     if OUTPUT_TO_XLSX:
@@ -7224,7 +7362,7 @@ def execute_report():
                 print(e)
         
         try:
-            report_prefix = f'{cmd.report_prefix}_' if cmd.report_prefix else ''
+            report_prefix = report._CIS_Report__report_prefix
             workbook = Workbook(f'{csv_report_directory}/{report_prefix}Consolidated_Report.xlsx', {'in_memory': True})
             if OUTPUT_DIAGRAMS:
                 try:

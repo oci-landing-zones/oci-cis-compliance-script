@@ -26,7 +26,7 @@ CIS_SUMMARY_REPORT_FILENAME = "cis_summary_report.html"
 HTML_NOTIFICATION_PAR_EXPIRATION_HOURS = 4
 CIS_REPORTS_REPO_RAW_URL = (
     "https://raw.githubusercontent.com/"
-    "oci-landing-zones/oci-cis-landingzone-quickstart"
+    "oci-landing-zones/oci-cis-compliance-script"
 )
 
 
