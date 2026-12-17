@@ -8,7 +8,7 @@
 # Author: Olaf Heimburger
 #
 VERSION=260727
-FILE_REMOTE="https://github.com/oci-landing-zones/oci-cis-landingzone-quickstart/raw/main/release-notes.md"
+FILE_REMOTE="https://github.com/oci-landing-zones/oci-cis-compliance-script/raw/main/release-notes.md"
 OCI_CONFIG_FILE="${OCI_CLI_CONFIG_FILE:-$HOME/.oci/config}"
 
 OS_TYPE=$(uname)
@@ -73,6 +73,7 @@ usage() {
     printf " --cis options                      -- Run cis_report only and provide additional options.\n"
     printf "                                       For example, --cis '-h' shows available options.\n"
     printf "                                       The options -dt, -ip, -st, -t, -r are detected automatically and are not required.\n"
+    printf "                                       --output-to-bucket is not supported by standard.sh.\n"
     printf " -v|--version                       -- Show the version numbers of the scripts used.\n"
     printf " --verbose                          -- Print script execution details (Good for debuging).\n"
     exit 1
@@ -105,7 +106,7 @@ debug() {
 
 check_directories() {
     printf "INFO: Checking for required script files.\n"
-    if [ ! -e ${SCRIPT_DIR}/${CIS_SCRIPT_NAME} ]; then
+    if [ ! -e "${SCRIPT_DIR}/${CIS_SCRIPT_NAME}" ]; then
         printf "ERROR: File '"${CIS_SCRIPT_NAME}"' missing!\n"
         exit 1
     fi
@@ -132,7 +133,7 @@ check_python_version() {
 }
 
 check_config_for_profile() {
-    local _wc_=$(grep '\['"$1"'\]' $OCI_CONFIG_FILE)
+    local _wc_=$(grep '\['"$1"'\]' "$OCI_CONFIG_FILE")
     printf "INFO: Checking for OCI Config. \n"
 
     if [ -z "${_wc_}" ]; then
@@ -147,7 +148,7 @@ get_oci_config_value() {
     if [ ! -z $CMD_AWK ]; then
         local profile="$1"
         local key="$2"
-        local file="${OCI_CLI_CONFIG_FILE:-$HOME/.oci/config}"
+        local file="${OCI_CONFIG_FILE}"
 
         $CMD_AWK -F'=' -v profile="[$profile]" -v key="$key" '
             $0 == profile { found=1; next }
@@ -229,14 +230,14 @@ show_version_json() {
 make_env() {
     printf "INFO: Checking Python virtual environment.\n"
     if [ $HAS_INTERNET_ACCESS -eq 1 ]; then
-        if [ ! -d ${PYTHON_ENV} ]; then
+        if [ ! -d "${PYTHON_ENV}" ]; then
             printf "INFO: Creating Python virtual environment.\n"
             ${CMD_PYTHON} -m venv ${PYTHON_ENV}
         fi
     fi
     PIP_OPTS="-q --no-warn-script-location"
-    if [ -d ${PYTHON_ENV} ]; then
-        source ${PYTHON_ENV}/bin/activate
+    if [ -d "${PYTHON_ENV}" ]; then
+        source "${PYTHON_ENV}/bin/activate"
         CMD_PYTHON=$(which python3)
         printf "INFO: Python virtual environment is ready.\n"
         if [ $HAS_INTERNET_ACCESS -eq 1 ]; then
@@ -258,7 +259,7 @@ make_env() {
 
     if [ $HAS_INTERNET_ACCESS -eq 1 ]; then
         printf "INFO: Checking for required libraries ...\n"
-        if [ ! -e ${SCRIPT_DIR}/requirements.txt ]; then
+        if [ ! -e "${SCRIPT_DIR}/requirements.txt" ]; then
             printf "INFO: Creating requirements file.\n"
             if ! cat > "${SCRIPT_DIR}/requirements.txt" <<'EOF'
 # Required
@@ -271,7 +272,7 @@ EOF
                 exit 1
             fi
         fi
-        ${CMD_PYTHON} -m pip install ${PIP_OPTS} -r ${SCRIPT_DIR}/requirements.txt
+        ${CMD_PYTHON} -m pip install ${PIP_OPTS} -r "${SCRIPT_DIR}/requirements.txt"
         if [ $? -gt 0 ]; then
             printf "ERROR: Permissions to install the required libraries are missing.\n"
             printf "ERROR: Please check with your OCI administrator.\n"
@@ -283,8 +284,8 @@ EOF
 check_authentication() {
     if [ ! -z "${TENANCY}" -a -z "${CLOUD_SHELL_TOOL_SET}" -a "${INSTANCE_PRINCIPAL}" -eq 0 ]; then
         printf "INFO: Checking authentication for OCI profile %s.\n" "${TENANCY}"
-        local tname=$(get_oci_config_value ${TENANCY} tenancy)
-        local security_token_file=$(get_oci_config_value ${TENANCY} security_token_file)
+        local tname=$(get_oci_config_value "${TENANCY}" tenancy)
+        local security_token_file=$(get_oci_config_value "${TENANCY}" security_token_file)
         if [ -z ${tname} ]; then
             printf "ERROR: Profile name %s is not present in the config file!\n" ${TENANCY}
         fi
@@ -326,7 +327,7 @@ cleanup() {
     deactivate
 }
 
-SCRIPT_DIR=$(dirname $0)
+SCRIPT_DIR=$(dirname "$0")
 if [ ${SCRIPT_DIR} == "." ]; then
     SCRIPT_DIR=${PWD}
     OUTPUT_DIR_PARENT="${SCRIPT_DIR}"
@@ -387,7 +388,7 @@ while test -n "$1"; do
             ;;
         -t|--tenancy)
             TENANCY="$2"
-            check_config_for_profile $TENANCY
+            check_config_for_profile "$TENANCY"
             shift 2
             ;;
         -cf|--config-file)
@@ -427,6 +428,18 @@ while test -n "$1"; do
     esac
 done
 
+if [ -n "${CIS_DATA_OPT}" ]; then
+    read -r -a CIS_EXTRA_OPTS <<< "${CIS_DATA_OPT}"
+    for cis_option in "${CIS_EXTRA_OPTS[@]}"; do
+        case "${cis_option}" in
+            --output-to-bucket|--output-to-bucket=*)
+                printf "ERROR: --output-to-bucket is not supported by standard.sh; run cis_reports.py directly for bucket output.\n"
+                exit 1
+                ;;
+        esac
+    done
+fi
+
 if [ $REDACT_OUTPUT -eq 1 ]; then
     CIS_DATA_OPT="${CIS_DATA_OPT} --redact-output"
 fi
@@ -435,24 +448,10 @@ CIS_AUTH_OPT=""
 TENANCY_NAME=""
 if [ ! -z "${CLOUD_SHELL_TOOL_SET}" ]; then
     CIS_AUTH_OPT="-dt"
-    CLI_TENANCY_NAME=$(oci iam tenancy get --tenancy-id $OCI_TENANCY --query 'data.name' 2>/dev/null)
-    if [ $? -gt 0 ]; then
-        if [ $HAS_INTERNET_ACCESS -eq 0 ]; then
-            printf "ERROR: Cloud Shell with NO internet access can run in Home region, only!\n"
-        else
-            printf "ERROR: Permissions to run the OCI CLI are missing.\n"
-            printf "ERROR: Please contact your OCI administrator.\n"
-        fi
-        exit 1
-    fi
-    TENANCY_NAME=$(echo -n $CLI_TENANCY_NAME | sed -e 's/"//g')
 elif [ "${INSTANCE_PRINCIPAL}" -gt 0 ]; then
     CIS_AUTH_OPT="-ip"
 elif [ "${SECURITY_TOKEN}" -gt 0 ]; then
     CIS_AUTH_OPT="-st"
-fi
-if [ ! -z "${TENANCY_NAME}" ]; then
-    TENANCY=${TENANCY_NAME}
 fi
 
 check_directories
@@ -461,7 +460,7 @@ make_env
 check_authentication
 check_env
 
-OUTPUT_DIR_NAME="${TENANCY}_${STAMP}"
+OUTPUT_REGION=""
 
 if [ $HAS_INTERNET_ACCESS -ne 1 -a ! -z "${OCI_REGION}" ]; then
     printf "WARNING: No Internet connection.\n\nWARNING: This script can run on home region only!\n\n"
@@ -476,15 +475,17 @@ CIS_REGION_OPT=''
 if [ ! -z "${REGION_NAME}" ]; then
     CIS_REGION_OPT="--regions ${REGION_NAME}"
     OUTPUT_REGION='_'"$(echo -n ${REGION_NAME} | sed '-e s;,;_;g')"
-    OUTPUT_DIR_NAME="${OUTPUT_DIR_NAME}${OUTPUT_REGION}"
+
 fi
 
-OUTPUT_DIR="${OUTPUT_DIR_PARENT}/${OUTPUT_DIR_NAME}"
-if [ ! -e ${OUTPUT_DIR} ]; then
-    printf "INFO: Creating output directory %s.\n" "${OUTPUT_DIR}"
-    mkdir -p ${OUTPUT_DIR}
-    show_version_json > ${OUTPUT_DIR}/script_versions.json
+OUTPUT_DIR_PARENT="${OUTPUT_DIR_PARENT:-${SCRIPT_DIR}}"
+if ! mkdir -p "${OUTPUT_DIR_PARENT}"; then
+    printf "ERROR: Unable to create output parent directory %s.\n" "${OUTPUT_DIR_PARENT}"
+    exit 1
 fi
+OUTPUT_DIR=$(mktemp -d "${OUTPUT_DIR_PARENT%/}/.standard-report.XXXXXXXX") || exit 1
+printf "INFO: Creating temporary output directory %s.\n" "${OUTPUT_DIR}"
+show_version_json > "${OUTPUT_DIR}/script_versions.json"
 
 MSG_SCRIPTS="'"${CIS_SCRIPT_NAME}"'"
 MSG_REGION="for all regions"
@@ -500,23 +501,54 @@ else
 fi
 printf "INFO: %s\n" "${INFO_STR}"
 
-CIS_OPTS="-t ${TENANCY} -c ${OCI_CONFIG_FILE} ${CIS_REGION_OPT} ${CIS_DATA_OPT} ${CIS_AUTH_OPT} --report-summary-json --report-prefix ${OUTPUT_DIR_NAME}"
+CIS_OPTS=(-t "${TENANCY}" -c "${OCI_CONFIG_FILE}")
+if [ -n "${REGION_NAME}" ]; then
+    CIS_OPTS+=(--regions "${REGION_NAME}")
+fi
+# --cis is documented as a string of additional command-line options.
+if [ -n "${CIS_DATA_OPT}" ]; then
+    read -r -a CIS_EXTRA_OPTS <<< "${CIS_DATA_OPT}"
+    CIS_OPTS+=("${CIS_EXTRA_OPTS[@]}")
+fi
+if [ -n "${CIS_AUTH_OPT}" ]; then
+    CIS_OPTS+=("${CIS_AUTH_OPT}")
+fi
+CIS_OPTS+=(--report-summary-json --report-prefix --report-directory "${OUTPUT_DIR}")
 
 trap "cleanup; echo The script has been canceled; exiting" 1 2 3 6
-_W_=$(which script | wc -c)
-out=$(echo -n ${OUTPUT_DIR} | sed -e 's;\./;;g')
-CIS_OPTS="${CIS_OPTS} --report-directory ${out}"
-if [ ${_W_} -gt 0 ]; then
+if [ -n "${CMD_SCRIPT}" ]; then
     if [ "${OS_TYPE}" == 'Darwin' ]; then
-        ${CMD_SCRIPT} -e -q ${out}/${TYPE_NAME}_cis_report.txt ${CMD_PYTHON} ${CIS_SCRIPT} ${CIS_OPTS} 
+        "${CMD_SCRIPT}" -e -q "${OUTPUT_DIR}/${TYPE_NAME}_cis_report.txt" "${CMD_PYTHON}" "${CIS_SCRIPT}" "${CIS_OPTS[@]}"
     else
-        ${CMD_SCRIPT} -e -c "${CMD_PYTHON} ${CIS_SCRIPT} ${CIS_OPTS}" ${out}/${TYPE_NAME}_cis_report.txt
+        printf -v CIS_COMMAND '%q ' "${CMD_PYTHON}" "${CIS_SCRIPT}" "${CIS_OPTS[@]}"
+        "${CMD_SCRIPT}" -e -c "${CIS_COMMAND}" "${OUTPUT_DIR}/${TYPE_NAME}_cis_report.txt"
     fi
     _error=$?
-    # echo " Error code ${_error}"
 else
-    ${CMD_PYTHON} ${CIS_SCRIPT} ${CIS_OPTS}
+    "${CMD_PYTHON}" "${CIS_SCRIPT}" "${CIS_OPTS[@]}"
+    _error=$?
 fi
+if [ "${_error}" -ne 0 ]; then
+    printf "ERROR: Report failed; output retained in %s.\n" "${OUTPUT_DIR}"
+    exit "${_error}"
+fi
+summary_files=("${OUTPUT_DIR}"/*-cis_summary_report.json)
+if [ "${#summary_files[@]}" -ne 1 ] || [ ! -f "${summary_files[0]}" ]; then
+    printf "ERROR: Expected one CIS summary report; output retained in %s.\n" "${OUTPUT_DIR}"
+    exit 1
+fi
+summary_name=${summary_files[0]##*/}
+OUTPUT_DIR_NAME="${summary_name%-cis_summary_report.json}${OUTPUT_REGION}"
+FINAL_OUTPUT_DIR="${OUTPUT_DIR_PARENT%/}/${OUTPUT_DIR_NAME}"
+if [ -e "${FINAL_OUTPUT_DIR}" ]; then
+    printf "ERROR: Output directory %s already exists; output retained in %s.\n" "${FINAL_OUTPUT_DIR}" "${OUTPUT_DIR}"
+    exit 1
+fi
+if ! mv "${OUTPUT_DIR}" "${FINAL_OUTPUT_DIR}"; then
+    printf "ERROR: Unable to move output; output retained in %s.\n" "${OUTPUT_DIR}"
+    exit 1
+fi
+OUTPUT_DIR="${FINAL_OUTPUT_DIR}"
 
 #
 # Add SHASUM for 
@@ -525,10 +557,10 @@ fi
 if [ ${NO_SHASUM} -eq 0 ]; then
     printf "INFO: Creating SHA-%s checksum files.\n" "${SHA_SIZE}"
     _cwd=$(pwd)
-    cd ${OUTPUT_DIR}
-    _files=$(ls)
-    for i in ${_files}; do
-        ${CMD_SHASUM} ${OPT_SHASUM} ${i} > ${i}.sha${SHA_SIZE}
+    cd "${OUTPUT_DIR}" || exit 1
+    for i in *; do
+        [ -f "$i" ] || continue
+        ${CMD_SHASUM} ${OPT_SHASUM} "$i" > "${i}.sha${SHA_SIZE}"
     done
     VERIFY=verify_checksums.sh
     printf '#!/bin/bash\n' >${VERIFY}
@@ -536,39 +568,42 @@ if [ ${NO_SHASUM} -eq 0 ]; then
     printf 'case "${OS_TYPE}" in\n    Darwin)\n        CMD_SHASUM="$(which shasum) -a ${SHA_SIZE}"\n        ;;\n' >>${VERIFY}
     printf '    Linux)\n        CMD_SHASUM="$(which 'sha'"${SHA_SIZE}"'sum')"\n        ;;\n' >>${VERIFY}
     printf '    *)\n        echo "ERROR: Platform ${OS_TYPE} not supported!"\n        exit 1\n        ;;\n' >>${VERIFY}
-    printf 'esac\n\nfiles=$(ls *.sha${SHA_SIZE})\n' >>${VERIFY}
-    printf 'for i in ${files}; do\n    ${CMD_SHASUM} -c ${i}\ndone\n' >>${VERIFY}
+    printf 'esac\n\nfor i in *.sha${SHA_SIZE}; do\n    ${CMD_SHASUM} -c "${i}"\ndone\n' >>${VERIFY}
     chmod +x ${VERIFY}
-    cd ${_cwd}
+    cd "${_cwd}" || exit 1
     printf "INFO: SHA-%s checksum files are ready.\n" "${SHA_SIZE}"
 fi
 
 if [ ${NO_ZIP} -eq 0 ]; then
     printf "INFO: Packaging results into a ZIP file.\n"
-    DIR_PARENT_OUTPUT="$(dirname ${OUTPUT_DIR})"
-    cd $DIR_PARENT_OUTPUT
+    DIR_PARENT_OUTPUT="$(dirname "${OUTPUT_DIR}")"
+    cd "$DIR_PARENT_OUTPUT" || exit 1
     if [ ${ZIP_PROTECT} -eq 1 ]; then
         printf "\nPlease enter a password for the ZIP file. Zero length passwords are not supported!\n"
-        zip -e -q -r ${OUTPUT_DIR_NAME}.zip ${OUTPUT_DIR_NAME}
+        zip -e -q -r "${OUTPUT_DIR_NAME}.zip" "${OUTPUT_DIR_NAME}"
         if [ $? -ne 0 ]; then
             printf "Please run $0 again.\n"
             exit 1
         fi
     else
-        zip -q -r ${OUTPUT_DIR_NAME}.zip ${OUTPUT_DIR_NAME}
+        zip -q -r "${OUTPUT_DIR_NAME}.zip" "${OUTPUT_DIR_NAME}"
         if [ $? -ne 0 ]; then
             printf "Please run $0 again.\n"
             exit 1
         fi
     fi
     if [ ${NO_SHASUM} -eq 0 ]; then
-        ${CMD_SHASUM} ${OPT_SHASUM} ${OUTPUT_DIR_NAME}.zip > ${OUTPUT_DIR_NAME}.zip.sha${SHA_SIZE}
+        ${CMD_SHASUM} ${OPT_SHASUM} "${OUTPUT_DIR_NAME}.zip" > "${OUTPUT_DIR_NAME}.zip.sha${SHA_SIZE}"
     fi
 
     printf "INFO: ZIP package is ready.\n"
     printf "\nINFO: All output can be found in the directory '%s'.\nINFO: Results are packaged as downloadable file '%s'.\n" "${OUTPUT_DIR_PARENT}/${OUTPUT_DIR_NAME}" "${OUTPUT_DIR_PARENT}/${OUTPUT_DIR_NAME}.zip"
     if [ ! -z "${CLOUD_SHELL_TOOL_SET}" ]; then
-        printf "\nINFO: To download the ZIP file:\nINFO:  1. Copy the filename %s\nINFO:  2. Click on the settings icon of the Cloud Shell on the right\nINFO:  3. Select 'Download'\nINFO:  4. Paste the file name into the modal window and click on 'Download'\n\n" "${OUTPUT_DIR_NAME}.zip"
+        ZIP_PATH="${OUTPUT_DIR_PARENT}/${OUTPUT_DIR_NAME}.zip"
+        case "${ZIP_PATH}" in
+            "${HOME}/"*) ZIP_PATH="${ZIP_PATH#"${HOME}/"}" ;;
+        esac
+        printf "\nINFO: To download the ZIP file:\nINFO:  1. Copy the path %s\nINFO:  2. Click on the Menu icon of the Cloud Shell on the right\nINFO:  3. Select 'Download'\nINFO:  4. Paste the path into the modal window and click on 'Download'\n\n" "${ZIP_PATH}"
     fi
     if [ $HAS_INTERNET_ACCESS -eq 0 -a ! -z "$OCI_REGION" ]; then
         printf "\nWARNING: Your Cloud Shell seems to have the OCI services network configured.\n"
